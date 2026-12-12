@@ -16,19 +16,7 @@ A 3D vertical slice on the stack from our proposal:
 - **Boids:** 40 birds in 3D with separation, alignment and cohesion, a day circuit and night roost, fire avoidance and a startle response. Neighbor search uses a uniform spatial grid (counting sort into typed arrays, no per-step allocation); the O(n²) all-pairs scan stays available as a switch for the stress test.
 - **LLM planner (Claude):** a FastAPI service over WebSocket. On big events the browser sends a situation report; Claude (`claude-opus-5-5` through the Anthropic API) answers with `EVACUATE(place)`, `INVESTIGATE(Fire#n)` and `HELP_AGENT(name)`, each with a one-sentence reason shown in the inspector. Commands are grounded three times: structured output whose schema enumerates only the live villager, spot and fire names; a server-side check that verb, agent and target fit; and a client-side **safety gate** (still safe, reachable, not expired) because the answer arrives seconds later for a world that may have moved on. Without an API key, on any API error, or with the server offline, a rule-based planner answers instead (on the server, or the same rules in the browser), so the village never waits on the LLM.
 - **Performance overlay and stress test:** 8/16/32/64-villager sandbox presets, flock sizes up to 2000, grid toggle and obstacle bursts. Timed captures export FPS, p95 frame/simulation cost, draw calls and resolution. See [scaling measurements and limitations](docs/scaling-notes.md).
-- **Tests:** 49 frontend tests (behavior trees, planner and gate, real WASM navigation, game scenarios, boids, crowd scaling and performance capture) and 18 server tests (rule planner, LLM prompt/schema/grounding with a fake client, fallback, spend limits, origin checks and size caps).
 
-## Repository
-
-| Path | What |
-| --- | --- |
-| `index.html` | Stage 1 2D mockup (also at https://ishashah2303.github.io/living-village/) |
-| `web/` | 3D app: Next.js 16, React Three Fiber, Three.js, recast-navigation-js |
-| `web/sim/` | Framework-free simulation core (runs in the browser and in Node tests) |
-| `web/components/` | The R3F scene (`scene/`) and UI panels (`ui/`) |
-| `server/` | FastAPI planner service |
-| `docs/stage2-presenter-guide.md` | 5-minute script, demo runbook, Q&A prep |
-| `Assignment1_LivingVillage_hc1242_ins28.pdf` | Our stage 1 proposal |
 
 ## Run it
 
@@ -83,20 +71,6 @@ SERVER  (FastAPI)
 
 The fast loop never waits for the server. Reflexes act immediately; the planner's coordinated plan arrives 0 to 10 s later (about 7 s for Claude) and refines them if it still makes sense.
 
-| File | Role |
-| --- | --- |
-| `web/sim/simulation.ts` | World state, fixed 30 Hz step, events, needs, health, fire spread, goals, movement, planner round-trips |
-| `web/sim/game.ts` | Game loop: modes, Fire Season director, player tools, win / loss |
-| `web/sim/villagerTree.ts` | The villager behavior tree |
-| `web/sim/bt.ts` | Behavior-tree library (selector, sequence, condition, action, live trace) |
-| `web/sim/nav.ts` | Recast/Detour wrapper: TileCache navmesh, obstacles, DetourCrowd, path queries |
-| `web/sim/boids.ts` | 3D boids with a spatial-grid neighbor search |
-| `web/sim/planner.ts` | Command grammar, rule-based planner (mirror of the server), safety gate |
-| `web/sim/plannerClient.ts` | WebSocket client with reconnect and in-browser fallback |
-| `web/sim/layout.ts` | Village layout (the stage 1 grid converted to meters), procedural trees |
-| `server/app/planner.py` | `LLMPlanner` (Claude: prompt, output schema, grounding) and the rule-based planner |
-| `server/app/main.py` | REST (`/api/health`, `/api/commands`, `/api/plan`) and WebSocket (`/ws/planner`) |
-
 ## Tests
 
 ```bash
@@ -133,9 +107,3 @@ A public planner spends real money, so the server protects the key:
 `server/requirements.txt` is exported from `uv.lock` for hosts that use pip; after changing dependencies, run `uv export --frozen --no-dev --no-hashes --no-emit-project -o requirements.txt`.
 
 The free Render plan sleeps after about 15 idle minutes. The first visitor wakes it in about a minute; until then the village runs on the in-browser planner.
-
-## Next
-
-1. Rigged characters with animation blending, danger area costs in the navmesh, crowd polish.
-2. A memory store in PostgreSQL with pgvector; retrieved memories go into the planner prompt.
-3. Evaluation: a scenario suite, metrics (time to safety, goal switches per minute, stuck recoveries, commands accepted vs rejected) and a small believability study.

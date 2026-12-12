@@ -6,7 +6,8 @@ import {
   AdditiveBlending, Color, InstancedMesh, MeshBasicMaterial, MeshStandardMaterial, NormalBlending, Object3D, SphereGeometry, SpriteMaterial,
   type Group, type PointLight, type Sprite,
 } from 'three';
-import { labelLayer, useGame, useSim, useTick, useUI } from '../store';
+import { bellCover, labelLayer, useGame, useSim, useTick, useUI } from '../store';
+import { ALARM_RADIUS } from '@/sim/game';
 import { PLAZA_R } from '@/sim/layout';
 import { FIRE, type Fire, type Food, type Item, type Rock, type Well } from '@/sim/simulation';
 import { MAT, glowTexture } from './materials';
@@ -278,6 +279,41 @@ function FireWarmup() {
   );
 }
 
+// Drawn on top of the terrain and buildings while the bell is hovered, so the whole radius reads.
+const bellRingMat = new MeshBasicMaterial({ color: '#f2c14e', transparent: true, opacity: 0.95, depthTest: false, depthWrite: false, toneMapped: false });
+const bellFillMat = new MeshBasicMaterial({ color: '#f2c14e', transparent: true, opacity: 0.1, depthTest: false, depthWrite: false, toneMapped: false });
+
+/**
+ * Bell preview (Fire Season): while the bell button is hovered or focused, show the alarm radius
+ * around every burning fire and keep `bellCover` (who the bell would warn) fresh for the name tags.
+ */
+function BellRange() {
+  const sim = useSim();
+  const game = useGame();
+  const on = useUI(s => s.bellPreview) && game.mode === 'challenge';
+  const next = useRef(0);
+  useFrame(({ clock }) => {
+    if (!on) {
+      if (bellCover.ids.size) bellCover.ids = new Set();
+      return;
+    }
+    if (clock.elapsedTime < next.current) return;
+    next.current = clock.elapsedTime + 0.2;
+    bellCover.ids = new Set(sim.alarmCoverage().map(c => c.villager.id));
+  });
+  if (!on) return null;
+  return (
+    <>
+      {sim.aliveFires().map(f => (
+        <group key={f.id} position={[f.x, 0.1, f.z]} rotation-x={-Math.PI / 2}>
+          <mesh material={bellFillMat} renderOrder={8}><circleGeometry args={[ALARM_RADIUS, 96]} /></mesh>
+          <mesh material={bellRingMat} renderOrder={9}><ringGeometry args={[ALARM_RADIUS - 0.35, ALARM_RADIUS, 96]} /></mesh>
+        </group>
+      ))}
+    </>
+  );
+}
+
 export default function Items() {
   const sim = useSim();
   useTick(6);
@@ -287,6 +323,7 @@ export default function Items() {
       <Festival />
       <LightPool />
       <FireWarmup />
+      <BellRange />
     </group>
   );
 }

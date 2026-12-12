@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PlannerClient } from './plannerClient';
 import { ruleBasedPlan, type SituationReport } from './planner';
-import { Simulation } from './simulation';
+import { planSource, Simulation } from './simulation';
 
 class Socket {
   static OPEN = 1;
@@ -159,6 +159,8 @@ describe('planner transport recovery', () => {
     expect(sim.stats.accepted).toBeGreaterThan(0); // not expired at the 20/30-second command TTL
     expect(sim.lastPlan?.planner).toBe('Browser rule-based fallback');
     expect(sim.lastPlan?.latencyS).toBe(35); // still report the full wait honestly
+    expect(sim.lastPlan?.from.kind).toBe('browser');
+    expect(sim.stats.llmReplies).toBe(0);
   });
 
   it('does not plan for a disposed village while its shared client stays connected', async () => {
@@ -170,5 +172,20 @@ describe('planner transport recovery', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(sim.stats.plans).toBe(0);
     expect(sim.pendingPlans).toBe(0);
+  });
+});
+
+describe('plan source attribution', () => {
+  it('separates a Claude reply from server and browser rules, even when Claude was chosen', () => {
+    expect(planSource({ source: 'server', planner: 'Claude Opus 5.5', model: 'claude-opus-5-5' }).kind).toBe('llm');
+    const fallback = planSource({
+      source: 'server', planner: 'FastAPI rule-based', model: 'rules',
+      notes: ['Claude Opus 5.5 unavailable (AuthenticationError: 401); used the rule-based planner'],
+    });
+    expect(fallback.kind).toBe('server');
+    expect(fallback.reason).toMatch(/401/);
+    expect(planSource({ source: 'server', planner: 'FastAPI rule-based' }).kind).toBe('server');
+    expect(planSource({ source: 'local', planner: 'Browser rule-based fallback', model: 'rules', notes: ['Server timed out'] }))
+      .toEqual({ kind: 'browser', planner: 'Browser rule-based fallback', reason: 'Server timed out' });
   });
 });

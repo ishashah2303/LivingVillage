@@ -3,7 +3,7 @@ import { Html } from '@react-three/drei';
 import { useFrame, type ThreeEvent } from '@react-three/fiber';
 import { useMemo, useRef } from 'react';
 import { MeshStandardMaterial, type Group, type Mesh } from 'three';
-import { labelLayer, useSim, useUI } from '../store';
+import { bellCover, labelLayer, useSim, useUI } from '../store';
 import type { Villager as V } from '@/sim/agents';
 import { HOUSES } from '@/sim/layout';
 import { clamp, lerp } from '@/sim/math';
@@ -21,6 +21,7 @@ function Villager({ v }: { v: V }) {
   const root = useRef<Group>(null), body = useRef<Group>(null), head = useRef<Mesh>(null);
   const legL = useRef<Group>(null), legR = useRef<Group>(null), armL = useRef<Group>(null), armR = useRef<Group>(null);
   const prop = useRef<Group>(null), ring = useRef<Mesh>(null), bubble = useRef<HTMLDivElement>(null), hp = useRef<HTMLDivElement>(null);
+  const tag = useRef<HTMLDivElement>(null);
   const water = useRef<Group>(null);
   const cloth = useMemo(() => new MeshStandardMaterial({ color: v.color, roughness: 0.85, flatShading: true }), [v.color]);
 
@@ -89,6 +90,8 @@ function Villager({ v }: { v: V }) {
       ring.current.visible = selected;
       ring.current.scale.setScalar(1 + Math.sin(clock.elapsedTime * 4) * 0.06);
     }
+    // Bell preview: mark everyone the bell would send away right now.
+    tag.current?.classList.toggle('bell', bellCover.ids.has(v.id));
     if (hp.current) {
       // Fire Season: a health bar under the name once smoke has hurt someone.
       const show = sim.rules.harm && v.health < 99;
@@ -170,7 +173,7 @@ function Villager({ v }: { v: V }) {
         </group>
       )}
       {(sim.villagers.length <= 16 || selected) && <Html position={[0, 2.2, 0]} center zIndexRange={[20, 0]} portal={labelLayer}>
-        <div className={`tag${selected ? ' sel' : ''}`}>
+        <div ref={tag} className={`tag${selected ? ' sel' : ''}`}>
           <div ref={bubble} className="bubble" />
           <div className="name">{v.name}</div>
           <div ref={hp} className="hp" style={{ display: 'none' }}><i /></div>

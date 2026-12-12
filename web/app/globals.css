@@ -82,7 +82,7 @@ details.fold[open] summary { margin-bottom: 6px; }
 
 main.stage { grid-area: stage; position: relative; overflow: hidden; padding: 0; background: #bcd9ea; }
 main.stage canvas { display: block; }
-.overlay { position: absolute; background: color-mix(in srgb, var(--panel) 96%, transparent); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); }
+.overlay { position: absolute; z-index: 21; background: color-mix(in srgb, var(--panel) 96%, transparent); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); }
 /* Scene overlays: one-line pills that expand on click. */
 .overlay .pill { display: flex; align-items: center; gap: 8px; border: 0; background: transparent; padding: 6px 10px; cursor: pointer; font-size: 12.5px; white-space: nowrap; width: 100%; }
 .overlay .chev { color: var(--muted); font-size: 11px; margin-left: auto; }
@@ -222,7 +222,7 @@ dl.stats dd { font-variant-numeric: tabular-nums; text-align: right; }
 .ghost { border: 1px solid var(--line); background: transparent; border-radius: 12px; font-weight: 600; cursor: pointer; }
 .ghost:hover { background: var(--moss-soft); }
 
-.hud { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 4px; padding: 5px 8px; background: color-mix(in srgb, var(--panel) 96%, transparent); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); font-variant-numeric: tabular-nums; z-index: 2; }
+.hud { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 4px; padding: 5px 8px; background: color-mix(in srgb, var(--panel) 96%, transparent); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); font-variant-numeric: tabular-nums; z-index: 21; }
 .hud-item { display: flex; align-items: center; gap: 6px; padding: 0 8px; font-size: 13px; white-space: nowrap; }
 .hud-item + .hud-item { border-left: 1px solid var(--line); }
 .hud-item.wide .track { width: 110px; height: 8px; }
@@ -230,7 +230,7 @@ dl.stats dd { font-variant-numeric: tabular-nums; text-align: right; }
 .hud b { font: 700 15px var(--display); }
 .hud b.soon { color: var(--sky); }
 .hud b.bad { color: var(--ember); }
-.hud-paused { position: absolute; top: calc(100% + 6px); left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--panel); font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 8px; white-space: nowrap; }
+.hud-paused { position: absolute; bottom: 10px; right: 10px; z-index: 21; background: var(--ink); color: var(--panel); font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 8px; white-space: nowrap; }
 .hud ~ .planner { top: 58px; }
 
 .stack { display: grid; gap: 5px; }
@@ -284,15 +284,47 @@ dl.stats dd { font-variant-numeric: tabular-nums; text-align: right; }
 .tag .hp i { display: block; height: 100%; background: #6fcf7f; }
 .tag .hp.low i { background: #ff5a3c; }
 
-@media (max-width: 700px) {
-  .modes { grid-template-columns: 1fr; }
-  .panel { padding: 20px 16px; }
-  .panel h1 { font-size: 28px; }
-  .hud { top: 6px; gap: 0; padding: 4px; max-width: calc(100% - 12px); }
-  .hud-item { padding: 0 5px; }
+/* ---------- A7 polish: bell preview, star outlook, construction status, planner source ---------- */
+.bell-wrap { display: grid; }
+.bell-cover { font-size: 12px; margin: 6px 2px 0; padding: 6px 8px; border-radius: 8px; background: var(--ember-soft); color: var(--ink); flex-basis: 100%; }
+.bell-cover b { color: var(--ember); }
+.tag.bell .name { background: #f2c14e; color: #2b1d00; box-shadow: 0 0 0 2px #fff6d6; }
+.tag.bell .name::before { content: '🔔 '; }
+.hud-stars .stars-now { letter-spacing: 1px; color: var(--line); }
+.hud-stars .stars-now .on { color: #d9a21b; }
+.hud-stars small { font-size: 11.5px; font-weight: 600; }
+.hud-stars small.ok { color: var(--moss); }
+.hud-stars small.bad { color: var(--ember); }
+.land-crew { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
+.land-crew b { color: var(--ink); }
+.land-crew .ok { color: var(--moss); font-weight: 600; }
+.land-crew .wait { color: var(--ember); }
+.planner .via { font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 6px; background: var(--bar); color: var(--muted); }
+.planner .via.llm { background: var(--sky-soft); color: var(--sky); }
+.planner .via.warn { background: var(--ember-soft); color: var(--ember); }
+.plan-src { margin: 4px 0 6px; font-size: 12px; gap: 2px 10px; }
+.plan-src dd { font-weight: 400; color: var(--ink); }
+.plan-src .src-llm { color: var(--sky); }
+.plan-src .src-rules { color: var(--ink); }
+.details-toggle { display: none; }
+
+/* The HUD sizes to the map, not the window: the map is narrow both on phones and between the side panels. */
+main.stage { container: stage / inline-size; }
+.hud { max-width: calc(100% - 16px); }
+.hud-i { display: none; font-size: 13px; }
+@container stage (max-width: 720px) {
+  .hud { top: 6px; gap: 0; padding: 4px; }
+  .hud-item { padding: 0 6px; gap: 4px; }
   .hud-item.wide .track { width: 52px; }
   .hud-k { display: none; }
+  .hud-i { display: inline; }
   .hud ~ .planner { top: 52px; }
+}
+@container stage (max-width: 460px) {
+  .hud-item { padding: 0 4px; }
+  .hud b { font-size: 14px; }
+  .hud-item.wide .track { width: 32px; }
+  .hud-stars small.ok { display: none; }
 }
 
 @media (max-width: 1300px) {
@@ -305,8 +337,20 @@ dl.stats dd { font-variant-numeric: tabular-nums; text-align: right; }
 }
 @media (max-width: 900px) {
   .app { height: auto; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto 62vh auto 220px; grid-template-areas: 'top' 'tools' 'stage' 'insp' 'log'; }
+  /* Optional detail (inspector, full log) folds away behind the Details button so the village stays on screen. */
+  .details-toggle { display: inline-block; }
+  .app:not(.details-open) { grid-template-rows: auto auto 62vh; grid-template-areas: 'top' 'tools' 'stage'; }
+  .app:not(.details-open) > aside.insp, .app:not(.details-open) > section.logbox { display: none; }
+  .play-guide, .water-readout { margin: 4px 0; padding: 8px; }
+  .app:not(.details-open) .water-readout { display: flex; flex-wrap: wrap; gap: 2px 8px; padding: 6px 8px; margin: 2px 0; }
+  .app:not(.details-open) .water-readout p { flex-basis: 100%; margin: 0; }
+  /* The full play guide (goal, controls, scoring) moves behind Details; its live hint stays. */
+  .app:not(.details-open) .play-guide { margin: 2px 0; padding: 6px 8px; }
+  .app:not(.details-open) .play-guide > :not(.guide-action) { display: none; }
+  .app:not(.details-open) .play-guide .guide-action { border-top: 0; padding-top: 0; margin: 0; }
   header.top { flex-wrap: wrap; row-gap: 6px; }
-  .stack { grid-template-columns: repeat(2, minmax(0, 1fr)); flex-basis: 100%; }
+  /* Challenge tools on one row when there is room (Select, Water, Food, Bell); phones go back to 2x2. */
+  .stack { grid-template-columns: repeat(4, minmax(0, 1fr)); flex-basis: 100%; }
   .tip { display: none; }
   header.top p { display: none; }
   aside.tools { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
@@ -319,4 +363,20 @@ dl.stats dd { font-variant-numeric: tabular-nums; text-align: right; }
   .clock { white-space: nowrap; font-size: 13px; }
   .tool { width: auto; }
   .planner.open { width: 240px; }
+}
+
+@media (max-width: 700px) {
+  .modes { grid-template-columns: 1fr; }
+  .panel { padding: 20px 16px; }
+  .panel h1 { font-size: 28px; }
+  /* Phones: keep the header, tools and urgent feedback short so the map starts high on the screen. */
+  .app { gap: 8px; padding: 8px; }
+  header.top { padding: 6px 8px; gap: 6px; }
+  header.top h1 { font-size: 16px; }
+  header.top .mode-badge { display: none; }
+  .bar-btn, .seg button { padding: 3px 8px; font-size: 12px; }
+  aside.tools { padding: 8px; }
+  .tile.wide { padding: 6px 8px; font-size: 13px; }
+  .stack { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .bell-cover { margin-top: 2px; padding: 4px 8px; }
 }

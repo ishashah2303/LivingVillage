@@ -4,7 +4,7 @@
  * stability cases a menu and restarts introduce.
  */
 import { describe, expect, it } from 'vitest';
-import { Game, SEASON } from './game';
+import { ALARM_RADIUS, Game, SCORE, SEASON, starsFor } from './game';
 import { LocalPlanner } from './localPlanner';
 import { dist } from './math';
 import { ruleBasedPlan, validateCommand } from './planner';
@@ -105,6 +105,50 @@ describe('Fire Season', () => {
     expect(g.ringAlarm()).toBe(true);
     expect(near.every(v => v.flee[f.id])).toBe(true);
     expect(g.ringAlarm()).toBe(false);
+  });
+
+  it('the bell preview names exactly the villagers the bell then evacuates', async () => {
+    const g = await challenge(5);
+    g.sim.onStep = null;
+    g.sim.hour = 10;
+    for (let t = 0; t < 20; t += DT) g.sim.step(DT);
+    expect(g.sim.alarmCoverage()).toEqual([]); // nothing burning: nobody to warn
+    const f = g.sim.startFireNear('Maya')!;
+    const preview = g.sim.alarmCoverage().map(c => c.villager.id).sort();
+    expect(preview.length).toBeGreaterThan(0);
+    for (const c of g.sim.alarmCoverage()) {
+      expect(dist(c.villager.pos, c.fire)).toBeLessThanOrEqual(ALARM_RADIUS);
+      expect(c.villager.role).not.toBe('guard');
+    }
+    const before = new Set(g.sim.villagers.filter(v => v.flee[f.id]).map(v => v.id));
+    expect(g.ringAlarm()).toBe(true);
+    const warned = g.sim.villagers.filter(v => v.flee[f.id] && !before.has(v.id)).map(v => v.id).sort();
+    expect(warned).toEqual(preview);
+    expect(g.sim.alarmCoverage()).toEqual([]); // everyone in range is already evacuating
+  });
+});
+
+describe('star outlook', () => {
+  it('uses the same thresholds as the end screen', () => {
+    expect(starsFor(100, 0)).toBe(3);
+    expect(starsFor(SCORE.threeStarIntegrity, 0)).toBe(3);
+    expect(starsFor(SCORE.threeStarIntegrity - 1, 0)).toBe(2);
+    expect(starsFor(100, 1)).toBe(2);
+    expect(starsFor(SCORE.twoStarIntegrity - 1, 1)).toBe(2);
+    expect(starsFor(SCORE.twoStarIntegrity - 1, 2)).toBe(1);
+  });
+
+  it('says what is costing the third star, and matches the final stars of a won game', async () => {
+    const g = await challenge(5);
+    expect(g.starOutlook).toEqual({ stars: 3, lost: [] });
+    g.sim.villagers[0].injured = true;
+    expect(g.starOutlook.stars).toBe(2);
+    expect(g.starOutlook.lost).toEqual(['1 hurt']);
+
+    const won = await challenge(11);
+    const o = play(won, bot);
+    expect(o.result).toBe('won');
+    expect(o.stars).toBe(won.starOutlook.stars);
   });
 });
 

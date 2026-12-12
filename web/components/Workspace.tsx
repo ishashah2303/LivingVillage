@@ -12,8 +12,9 @@ import { WaterNotice } from './ui/WaterFeedback';
  */
 export default function Workspace({ game, phase, onMenu }: { game: Game; phase: Phase; onMenu: () => void }) {
   const tutorialOpen = useUI(s => s.tutorialOpen);
+  const detailsOpen = useUI(s => s.detailsOpen);
   return (
-    <div className={`app${phase === 'menu' ? ' attract' : ''}`} inert={phase !== 'playing' || tutorialOpen}>
+    <div className={`app${phase === 'menu' ? ' attract' : ''}${detailsOpen ? ' details-open' : ''}`} inert={phase !== 'playing' || tutorialOpen}>
       <TopBar onMenu={onMenu} />
       <Toolbar />
       <main className="stage card" ref={el => { if (el) labelLayer.current = el; }}>

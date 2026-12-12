@@ -15,6 +15,27 @@ const advance = (sim: Simulation, seconds: number) => {
 afterEach(() => { worlds.splice(0).forEach(s => s.dispose()); });
 
 describe('sandbox world events', () => {
+  it('explains who is building and why others cannot help', async () => {
+    const sim = await village();
+    sim.toggleLandProject();
+    // Everyone too hungry except the guard: no volunteers, and each one says why.
+    for (const v of sim.villagers) v.hunger = 90;
+    const blocked = sim.landCrew();
+    expect(blocked.crew).toEqual([]);
+    expect(blocked.unavailable.length).toBe(sim.villagers.length);
+    expect(blocked.unavailable.find(u => sim.villagers.find(v => v.name === u.name)!.role === 'guard')!.reason).toBe('on guard duty');
+    expect(blocked.unavailable.filter(u => u.reason === 'too hungry').length).toBe(sim.villagers.length - 1);
+    expect(sim.villagers.some(v => sim.canBuildLand(v))).toBe(false);
+
+    // Fed and rested: three are picked, the same three canBuildLand() lets work.
+    for (const v of sim.villagers) { v.hunger = 10; v.energy = 90; }
+    const ready = sim.landCrew();
+    expect(ready.crew.length).toBe(3);
+    expect(ready.unavailable).toEqual([]); // a full crew: nobody else needs explaining
+    const picked = sim.villagers.filter(v => sim.canBuildLand(v)).map(v => v.name);
+    expect(ready.crew.map(c => c.name)).toEqual(picked);
+  });
+
   it('keeps unreclaimed land inaccessible, then opens real routes, placement and planner refuges after physical work', async () => {
     const sim = await village();
     const target = MEADOW_SPOTS[1];

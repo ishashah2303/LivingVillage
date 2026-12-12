@@ -8,6 +8,7 @@ import type { Obstacle } from 'recast-navigation';
 import { bond, createVillagers, say, validateVillagerCount, type Activity, type FleeTarget, type Goal, type Villager } from './agents';
 import type { Status } from './bt';
 import { Flock } from './boids';
+import { ALARM_RADIUS } from './game';
 import { EXPANDED_WORLD, LAND_PROJECT, MEADOW_SPOTS, HOUSES, PLACES, SAFE_SPOTS, WORLD, placeName, type PlaceKey, type SafeSpot } from './layout';
 import { Rng, clamp, dist, distXZ, lerpAngle, type V2 } from './math';
 import { AGENT_RADIUS, NavWorld } from './nav';
@@ -68,6 +69,30 @@ export interface SimStats {
   plans: number;
   planLatencyS: number;
   llmCostUsd: number;
+  /** Replies written by an LLM (the rest came from server or browser rules). */
+  llmReplies: number;
+}
+
+/** Who actually answered a plan request, as opposed to which backbone the player chose. */
+export interface PlanSource {
+  /** 'llm': a Claude model; 'server': the FastAPI rules; 'browser': rules in this page. */
+  kind: 'llm' | 'server' | 'browser';
+  /** The planner's own name for itself, e.g. "Claude Opus 5.5" or "FastAPI rule-based". */
+  planner: string;
+  /** Why rules answered instead of the chosen LLM, when the reply says so. */
+  reason: string | null;
+}
+
+export function planSource(res: Pick<PlanResult, 'source' | 'planner' | 'model' | 'notes' | 'summary'>): PlanSource {
+  if (res.source === 'local') {
+    const reason = res.notes?.[0] ?? null;
+    return { kind: 'browser', planner: res.planner, reason };
+  }
+  // Servers name the model that answered ('rules' for the rule-based planner); fall back to the name if one doesn't.
+  const llm = res.model ? res.model !== 'rules' : /claude/i.test(res.planner);
+  if (llm) return { kind: 'llm', planner: res.planner, reason: null };
+  const skipped = res.notes?.find(n => /unavailable|skipped/i.test(n)) ?? null;
+  return { kind: 'server', planner: res.planner, reason: skipped };
 }
 
 /** Smoothed cost of one fixed step, in milliseconds, split by system (for the performance overlay). */
@@ -113,11 +138,11 @@ export class Simulation implements GateWorld {
   log: LogEntry[] = [];
   stats: SimStats = {
     goalSwitches: 0, stuckRecoveries: 0, accepted: 0, rejected: 0, rebuilds: 0, lastRebuildMs: 0, lastTimeToSafety: null,
-    firesStarted: 0, firesOut: 0, injuries: 0, plans: 0, planLatencyS: 0, llmCostUsd: 0,
+    firesStarted: 0, firesOut: 0, injuries: 0, plans: 0, planLatencyS: 0, llmCostUsd: 0, llmReplies: 0,
   };
   perf: StepPerf = { brainMs: 0, navMs: 0, boidsMs: 0 };
   /** The most recent planner reply, for the planner overlay. */
-  lastPlan: { planner: string; summary: string; latencyS: number; accepted: number; rejected: number; costUsd: number } | null = null;
+  lastPlan: { planner: string; summary: string; latencyS: number; accepted: number; rejected: number; costUsd: number; from: PlanSource } | null = null;
   /** Game rules: sandbox has neither; Fire Season (the challenge) turns both on. */
   rules = { harm: false, spread: false };
   /** Called after every fixed step (the game loop hangs its director and win/loss checks here). */
@@ -870,21 +895,34 @@ export class Simulation implements GateWorld {
     return f;
   }
 
-  /** The alarm bell: everyone within 20 m of a fire evacuates now, and the planner is asked to coordinate. */
-  soundAlarm() {
-    this.soundCues.bell++;
-    let warned = 0;
+  /**
+   * Who the alarm bell would send away right now, and where: villagers outside (not the guard, not
+   * hurt) within ALARM_RADIUS of a fire who are not already evacuating from it and have a reachable
+   * refuge. The bell preview shows exactly this list, and soundAlarm() acts on it.
+   */
+  alarmCoverage(): { villager: Villager; fire: Fire; refuge: SafeSpot }[] {
+    const out: { villager: Villager; fire: Fire; refuge: SafeSpot }[] = [];
+    if (!this.aliveFires().length) return out;
     for (const v of this.villagers) {
       if (v.injured || v.role === 'guard' || !v.visible) continue;
-      const f = this.nearestFire(v.pos, 20);
+      const f = this.nearestFire(v.pos, ALARM_RADIUS);
       if (!f || v.flee[f.id]) continue;
       const refuge = this.pickSafe(v, f);
-      if (!refuge) continue;
+      if (refuge) out.push({ villager: v, fire: f, refuge });
+    }
+    return out;
+  }
+
+  /** The alarm bell: everyone the bell covers (see alarmCoverage) evacuates now, and the planner is asked to coordinate. */
+  soundAlarm() {
+    this.soundCues.bell++;
+    const covered = this.alarmCoverage();
+    for (const { villager: v, fire: f, refuge } of covered) {
       v.flee[f.id] = { ...refuge, source: 'reflex' };
       f.fled.add(v.id);
       v.thinkIn = 0;
-      warned++;
     }
+    const warned = covered.length;
     this.log_(`🔔 The alarm bell rings: ${warned} villager${warned === 1 ? '' : 's'} evacuate${warned === 1 ? 's' : ''}.`, 'alert');
     if (this.aliveFires().length) this.requestPlan('alarm');
     return warned;
@@ -1005,10 +1043,47 @@ export class Simulation implements GateWorld {
     return true;
   }
 
+  /** Why a resident cannot volunteer for construction right now, or null if they can. */
+  volunteerBlocker(o: Villager): string | null {
+    // Cheap checks first: canBuildLand runs this for every resident on every think.
+    if (o.role === 'guard') return 'on guard duty';
+    if (o.injured) return 'hurt';
+    if (o.hunger >= 75) return 'too hungry';
+    if (o.energy <= 20) return 'too tired';
+    if (this.threatFor(o)) return 'keeping clear of a fire';
+    if (this.helpTarget(o)) return 'helping a friend';
+    return null;
+  }
+
+  /** The (at most three) residents picked to build; everyone else is unavailable or waits for a free slot. */
+  landVolunteers() {
+    return this.villagers.filter(o => this.volunteerBlocker(o) === null).slice(0, 3);
+  }
+
   canBuildLand(v: Villager) {
     if (!this.buildingLand || this.rain > 0 || this.landInDanger) return false;
-    return this.villagers.filter(o => !o.injured && o.role !== 'guard' && o.hunger < 75 && o.energy > 20 &&
-      !this.threatFor(o) && !this.helpTarget(o)).slice(0, 3).includes(v);
+    return this.landVolunteers().includes(v);
+  }
+
+  /**
+   * Construction status for the sandbox panel: what each picked volunteer is doing and, when fewer
+   * than three can help, why the others can't. Needs and emergencies outrank construction in the
+   * behavior tree, so a picked volunteer can still be busy eating, resting or dancing first.
+   */
+  landCrew() {
+    const crew = this.landVolunteers().map(v => {
+      const onIt = v.goal?.key === 'reclaimLand';
+      const state = onIt && v.act === 'work' && dist(v.pos, LAND_PROJECT) < 3.5 ? 'building' : onIt ? 'walking' : 'busy';
+      return { name: v.name, state: state as 'building' | 'walking' | 'busy', doing: v.goal?.label ?? 'Deciding what to do' };
+    });
+    const unavailable: { name: string; reason: string }[] = [];
+    if (crew.length < 3) {
+      for (const v of this.villagers) {
+        const reason = this.volunteerBlocker(v);
+        if (reason) unavailable.push({ name: v.name, reason });
+      }
+    }
+    return { crew, unavailable };
   }
 
   actBuildLand(v: Villager): Status {
@@ -1130,14 +1205,17 @@ export class Simulation implements GateWorld {
     this.stats.planLatencyS += latencyMs / 1000;
     this.stats.llmCostUsd += costUsd;
     const stale = this.worldVersion !== version;
+    const from = planSource(res);
+    const who = from.kind === 'llm' ? res.planner : from.kind === 'server' ? 'Server rules' : 'Browser rules';
     this.log_(
-      `🧠 ${res.planner} (${res.source}) replied after ${(latencyMs / 1000).toFixed(1)} s with ${res.commands.length} commands` +
+      `🧠 ${who} replied after ${(latencyMs / 1000).toFixed(1)} s with ${res.commands.length} commands` +
         (stale ? `; the world changed since (v${version} → v${this.worldVersion}), so each is re-validated.` : '.'),
       'plan',
     );
     for (const note of res.notes ?? []) this.log_(`Planner note: ${note}.`, 'nav');
     if (res.summary) this.log_(`🧠 Plan: ${res.summary}`, 'plan');
-    const last = { planner: res.planner, summary: res.summary ?? '', latencyS: latencyMs / 1000, accepted: 0, rejected: 0, costUsd };
+    if (from.kind === 'llm') this.stats.llmReplies++;
+    const last = { planner: res.planner, summary: res.summary ?? '', latencyS: latencyMs / 1000, accepted: 0, rejected: 0, costUsd, from };
     this.lastPlan = last;
     for (const c of res.commands) {
       const verdict = validateCommand(this, c, snapshotAgeMs / 1000);

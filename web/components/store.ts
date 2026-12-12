@@ -28,6 +28,10 @@ interface UIState {
   /** Expanded state of the scene overlays (collapsed to one-line pills by default). */
   plannerOpen: boolean;
   perfOpen: boolean;
+  /** While the bell button is hovered or focused, the scene shows its range and who it would warn. */
+  bellPreview: boolean;
+  /** Narrow screens: the inspector and full log are hidden until "Details" is opened. */
+  detailsOpen: boolean;
   muted: boolean;
   tutorialOpen: boolean;
   tutorialSeen: boolean;
@@ -43,6 +47,8 @@ interface UIState {
   toggleOverlay: (k: keyof Overlays) => void;
   setPlannerOpen: (open: boolean) => void;
   setPerfOpen: (open: boolean) => void;
+  setBellPreview: (on: boolean) => void;
+  setDetailsOpen: (open: boolean) => void;
 }
 
 /** Menu choices persist per browser (best effort: storage can be blocked). */
@@ -69,6 +75,8 @@ export const useUI = create<UIState>(set => ({
   overlays: { navmesh: false, obstacles: false, paths: false, perception: false },
   plannerOpen: false,
   perfOpen: false,
+  bellPreview: false,
+  detailsOpen: false,
   muted: saved('muted', 'false') === 'true',
   tutorialOpen: false,
   tutorialSeen: saved('tutorialSeen', 'false') === 'true',
@@ -84,7 +92,12 @@ export const useUI = create<UIState>(set => ({
   toggleOverlay: k => set(s => ({ overlays: { ...s.overlays, [k]: !s.overlays[k] } })),
   setPlannerOpen: plannerOpen => set({ plannerOpen }),
   setPerfOpen: perfOpen => set({ perfOpen }),
+  setBellPreview: bellPreview => set({ bellPreview }),
+  setDetailsOpen: detailsOpen => set({ detailsOpen }),
 }));
+
+/** Villagers the alarm bell would warn right now (ids), refreshed by the scene's bell preview. */
+export const bellCover = { ids: new Set<number>() };
 
 export const SimContext = createContext<Simulation | null>(null);
 export const GameContext = createContext<Game | null>(null);

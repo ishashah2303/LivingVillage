@@ -16,7 +16,15 @@ import type { Fire, Simulation } from './simulation';
 
 export type Mode = 'challenge' | 'sandbox';
 
-export const SCORE = { integrity: 10, resident: 100, fire: 50, threeStarIntegrity: 60 };
+export const SCORE = { integrity: 10, resident: 100, fire: 50, threeStarIntegrity: 60, twoStarIntegrity: 30 };
+/** The alarm bell warns villagers within this distance of a burning fire. */
+export const ALARM_RADIUS = 20;
+
+/** Stars a win earns with this much of the village standing and this many residents hurt. */
+export function starsFor(integrity: number, injured: number) {
+  if (integrity >= SCORE.threeStarIntegrity && injured === 0) return 3;
+  return integrity >= SCORE.twoStarIntegrity || injured <= 1 ? 2 : 1;
+}
 export interface WaterFeedback {
   id: number;
   kind: 'hit' | 'out' | 'miss' | 'empty';
@@ -88,6 +96,21 @@ export class Game {
 
   get injured() {
     return this.sim.villagers.filter(v => v.injured).length;
+  }
+
+  /**
+   * Stars a win would earn if the rains came now, and what already costs the rest. Neither can
+   * recover during a game (the village never rebuilds and injuries last), so a lost star stays lost.
+   */
+  get starOutlook(): { stars: number; lost: string[] } {
+    const hurt = this.injured;
+    const stars = starsFor(this.integrity, hurt);
+    const lost: string[] = [];
+    if (stars < 3) {
+      if (hurt > 0) lost.push(`${hurt} hurt`);
+      if (this.integrity < SCORE.threeStarIntegrity) lost.push(`village < ${SCORE.threeStarIntegrity}%`);
+    }
+    return { stars, lost };
   }
 
   get scoreParts() {
@@ -198,7 +221,7 @@ export class Game {
 
   private finish(result: Outcome['result'], title: string, reason: string) {
     const score = result === 'ended' ? 0 : this.scoreParts.total;
-    const stars = result !== 'won' ? 0 : this.integrity >= SCORE.threeStarIntegrity && this.injured === 0 ? 3 : this.integrity >= 30 || this.injured <= 1 ? 2 : 1;
+    const stars = result !== 'won' ? 0 : starsFor(this.integrity, this.injured);
     this.outcome = { result, title, reason, stars, score };
     this.sim.ended = true;
     this.sim.log_(`${result === 'won' ? '🌧' : result === 'lost' ? '💀' : '⏹'} ${title}. ${reason}`, result === 'lost' ? 'alert' : 'info');

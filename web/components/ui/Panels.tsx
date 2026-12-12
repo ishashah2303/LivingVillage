@@ -1,13 +1,13 @@
 'use client';
-import { Fragment, useContext } from 'react';
+import { Fragment, useContext, useEffect } from 'react';
 import { CROWD_PRESETS, ROLE_LABEL } from '@/sim/agents';
 import { LocalPlanner } from '@/sim/localPlanner';
 import { BOIDS } from '@/sim/boids';
 import { activePath, flatten, type Status } from '@/sim/bt';
 import { LAND_PROJECT, PLACES } from '@/sim/layout';
-import { SEASON } from '@/sim/game';
+import { ALARM_RADIUS, SEASON } from '@/sim/game';
 import { backboneLabel } from '@/sim/plannerClient';
-import { ACTIVITY_LABEL, DT } from '@/sim/simulation';
+import { ACTIVITY_LABEL, DT, type PlanSource } from '@/sim/simulation';
 import { SoundButton } from '../Soundscape';
 import { PlayGuide } from './Screens';
 import { WaterReadout } from './WaterFeedback';
@@ -38,6 +38,7 @@ export function TopBar({ onMenu }: { onMenu: () => void }) {
   const sim = useSim();
   const game = useGame();
   const refresh = useTick(4);
+  const { detailsOpen, setDetailsOpen } = useUI();
   return (
     <header className="top card">
       <h1>Living Village</h1>
@@ -54,6 +55,10 @@ export function TopBar({ onMenu }: { onMenu: () => void }) {
       {game.mode === 'sandbox' && (
         <button className="bar-btn" onClick={() => game.end()} title="See a summary of this session">End session</button>
       )}
+      <button className="bar-btn details-toggle" aria-expanded={detailsOpen} onClick={() => setDetailsOpen(!detailsOpen)}
+        title="Show the villager inspector and the full village log below the map">
+        {detailsOpen ? 'Hide details' : 'Details'}
+      </button>
       <button className="bar-btn" onClick={onMenu} title="Back to the start menu (this game is discarded)">Menu</button>
       <SoundButton />
       {game.mode === 'challenge' && <button className="bar-btn" data-tutorial-trigger onClick={() => useUI.getState().setTutorialOpen(true)}>How to play</button>}
@@ -111,10 +116,18 @@ const Charges = ({ value, max }: { value: number; max: number }) => (
 );
 
 /** Fire Season: the player protects the village instead of editing it. */
+/** Who the bell would warn: names, shortened when the list is long. */
+function warnList(names: string[]) {
+  return names.length <= 4 ? names.join(', ') : `${names.slice(0, 3).join(', ')} and ${names.length - 3} more`;
+}
+
 function ChallengeTools() {
   const game = useGame();
-  const { tool, setTool } = useUI();
+  const { tool, setTool, setBellPreview } = useUI();
   const refresh = useTick(5);
+  const burning = game.sim.aliveFires().length;
+  const covered = burning ? game.sim.alarmCoverage().map(c => c.villager.name) : [];
+  useEffect(() => () => setBellPreview(false), [setBellPreview]); // never leave the preview on after this panel goes
   const tools: [Tool, string, string, string, React.ReactNode][] = [
     ['select', '👆', 'Select', 'Select a villager (1)', null],
     ['water', '💧', 'Water', 'Throw water on a fire (2). Two buckets put one out.', <Charges key="w" value={game.water} max={SEASON.water.max} />],
@@ -131,15 +144,26 @@ function ChallengeTools() {
             {extra}
           </button>
         ))}
-        <button
-          className="tile wide bell" disabled={game.alarmIn > 0 || !game.sim.aliveFires().length}
-          onClick={() => (game.ringAlarm(), refresh())}
-          title="Everyone within 20 m of a fire evacuates now, and the planner is asked for a plan (B)"
-        >
-          <span className="ic">🔔</span>
-          {game.alarmIn > 0 ? `Bell in ${Math.ceil(game.alarmIn)} s` : game.sim.aliveFires().length ? 'Ring the bell' : 'Bell (no fire)'}
-        </button>
+        {/* The wrapper keeps the range preview working while the bell recharges (a disabled button gets no pointer events). */}
+        <div className="bell-wrap" onPointerEnter={() => setBellPreview(true)} onPointerLeave={() => setBellPreview(false)}>
+          <button
+            className="tile wide bell" disabled={game.alarmIn > 0 || !burning}
+            onClick={() => (game.ringAlarm(), refresh())}
+            onFocus={() => setBellPreview(true)} onBlur={() => setBellPreview(false)}
+            title={`Everyone within ${ALARM_RADIUS} m of a fire evacuates now, and the planner is asked for a plan (B). Hover to see the range.`}
+          >
+            <span className="ic">🔔</span>
+            {game.alarmIn > 0 ? `Bell in ${Math.ceil(game.alarmIn)} s` : burning ? 'Ring the bell' : 'Bell (no fire)'}
+          </button>
+        </div>
       </div>
+      {burning > 0 && (
+        <p className="bell-cover" role="status">
+          {covered.length
+            ? <>Bell would warn <b>{covered.length}</b>: {warnList(covered)}</>
+            : `No one else within ${ALARM_RADIUS} m of a fire to warn`}
+        </p>
+      )}
       <p className="tip">Fires near houses do triple damage. Tomas fights fires on his own; water helps him finish them before they spread.</p>
       <WaterReadout />
       <PlayGuide />
@@ -193,7 +217,11 @@ function EditorTools() {
       {(sim.buildingLand || sim.landWork > 0) && <div className="land-progress" role="status">
         <b>{sim.meadowOpen ? 'East meadow · +33% land' : `Reclaiming land · ${Math.floor(sim.landWork / LAND_PROJECT.workRequired * 100)}%`}</b>
         <progress aria-label="Land reclamation progress" value={sim.landWork} max={LAND_PROJECT.workRequired} />
-        <span>{sim.meadowOpen ? 'New refuges and buildable ground. Right-drag to pan; scroll to zoom.' : !sim.buildingLand ? 'Paused. Work is saved.' : sim.rain > 0 ? 'Waiting for dry weather.' : sim.landInDanger ? 'Danger near the site. Put out the fire to resume.' : sim.landWorkers ? `${sim.landWorkers} volunteers building` : 'Waiting for volunteers to arrive; needs and emergencies come first.'}</span>
+        {sim.meadowOpen ? <span>New refuges and buildable ground. Right-drag to pan; scroll to zoom.</span>
+          : !sim.buildingLand ? <span>Paused. Work is saved.</span>
+          : sim.rain > 0 ? <span>Stopped: waiting for dry weather.</span>
+          : sim.landInDanger ? <span>Stopped: a fire is near the site. Put it out to resume.</span>
+          : <LandCrew />}
       </div>}
 
       <h3>Demos</h3>
@@ -224,6 +252,33 @@ function EditorTools() {
       </details>
       <DebugOverlays />
     </aside>
+  );
+}
+
+const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+
+/** Who is building the meadow, who is on the way, who is busy first, and why the rest can't help. */
+function LandCrew() {
+  const sim = useSim();
+  const { crew, unavailable } = sim.landCrew();
+  const building = crew.filter(c => c.state === 'building');
+  return (
+    <ul className="land-crew">
+      <li className={building.length ? 'ok' : 'wait'}>
+        {building.length ? `${building.length} of 3 volunteers building` : 'No one building yet'}
+      </li>
+      {crew.filter(c => c.state !== 'building').map(c => (
+        <li key={c.name}>
+          <b>{c.name}</b> {c.state === 'walking' ? 'is walking to the site' : `is busy first: ${lower(c.doing)}`}
+        </li>
+      ))}
+      {unavailable.length > 0 && (
+        <li className="wait">
+          Can’t help now: {unavailable.slice(0, 4).map(u => `${u.name} (${u.reason})`).join(', ')}
+          {unavailable.length > 4 ? ` and ${unavailable.length - 4} more` : ''}
+        </li>
+      )}
+    </ul>
   );
 }
 
@@ -345,6 +400,20 @@ export function PerfOverlay() {
   );
 }
 
+/** Who wrote a plan, in the words the panel and the end screen use. */
+export const sourceLabel = (s: PlanSource) => (s.kind === 'llm' ? s.planner : s.kind === 'server' ? 'Server rules' : 'Browser rules');
+
+/** A short, readable reason for a rules fallback (server notes can carry a raw exception). */
+function shortReason(reason: string | null) {
+  if (!reason) return null;
+  if (/authentication|401|api.key/i.test(reason)) return 'the server’s Claude API key was rejected';
+  if (/timeout|timed out/i.test(reason)) return 'Claude took too long';
+  const skipped = reason.match(/skipped: ([^;]+)/i);
+  if (skipped) return skipped[1];
+  if (/unavailable/i.test(reason) && /\(/.test(reason)) return 'Claude could not be reached';
+  return reason.length > 90 ? `${reason.slice(0, 87)}…` : reason;
+}
+
 export function PlannerPanel() {
   const sim = useSim();
   const { plannerOpen, setPlannerOpen, backbone } = useUI();
@@ -353,14 +422,27 @@ export function PlannerPanel() {
   const local = sim.planner instanceof LocalPlanner || sim.villagers.length > 32;
   const info = (sim.planner as { serverInfo?: { planner: string; version: string; llm: boolean } | null } | null)?.serverInfo;
   const llm = !local && status === 'online' && !!info?.llm && backbone !== 'rules';
-  const color = status === 'online' ? '#3f9a5a' : status === 'connecting' ? '#d49a2a' : '#c9502a';
-  const label = local ? 'Local rules · crowd test' : llm ? backboneLabel(backbone) : status === 'online' ? 'Server rules' : status === 'connecting' ? 'Connecting…' : 'Local planner';
+  const color = local ? '#3f9a5a' : status === 'online' ? '#3f9a5a' : status === 'connecting' ? '#d49a2a' : '#c9502a';
+  // Three separate facts: what the player chose, whether the server is reachable, and who actually answered last.
+  const chosen = local ? 'Rule-based (crowd test)' : backboneLabel(backbone);
+  const connection = local
+    ? 'Not used: crowd tests plan in your browser'
+    : status === 'online'
+      ? info?.llm ? `Online · ${info.planner} v${info.version}` : `Online · this server has no Claude key, rules only`
+      : status === 'connecting' ? 'Connecting… (the hosted server can take a minute to wake up)' : 'Offline: rules run in your browser';
   const last = sim.lastPlan;
+  const wantedLLM = !local && backbone !== 'rules';
+  const mismatch = !!last && wantedLLM && last.from.kind !== 'llm';
   return (
     <div className={`overlay planner${plannerOpen ? ' open' : ''}`}>
-      <button className="pill" onClick={() => setPlannerOpen(!plannerOpen)} aria-expanded={plannerOpen} title="Planner details">
-        <span className="status" style={{ background: color }} />
-        <strong>{label}</strong>
+      <button className="pill" onClick={() => setPlannerOpen(!plannerOpen)} aria-expanded={plannerOpen} title="Planner details: chosen model, connection and who answered">
+        <span className="status" style={{ background: color }} title={connection} />
+        <strong>{chosen}</strong>
+        {last && sim.pendingPlans === 0 && (
+          <span className={`via ${last.from.kind === 'llm' ? 'llm' : 'rules'}${mismatch ? ' warn' : ''}`}>
+            reply: {last.from.kind === 'llm' ? 'Claude' : sourceLabel(last.from).toLowerCase()}
+          </span>
+        )}
         {sim.pendingPlans > 0 ? (
           <span className="pending">thinking…</span>
         ) : (
@@ -372,12 +454,22 @@ export function PlannerPanel() {
       </button>
       {plannerOpen && (
         <div className="details">
-          <div className="muted">
-            {local ? 'Crowd test: rules run in the browser; no LLM calls.' : status === 'online' && info ? `${info.planner} · v${info.version} · WebSocket` : 'Server offline: the same rules run in the browser.'}
-          </div>
+          <dl className="plan-src">
+            <dt>Chosen</dt>
+            <dd>{chosen}</dd>
+            <dt>Connection</dt>
+            <dd>{connection}</dd>
+            <dt>Last reply</dt>
+            <dd>
+              {last ? <>
+                <b className={last.from.kind === 'llm' ? 'src-llm' : 'src-rules'}>{sourceLabel(last.from)}</b>
+                {mismatch && <span className="muted"> instead of {chosen}{shortReason(last.from.reason) ? `: ${shortReason(last.from.reason)}` : ''}</span>}
+              </> : <span className="muted">None yet. A fire or the bell asks for a plan.</span>}
+            </dd>
+          </dl>
           {llm ? (
             <p className="muted">
-              Every fire triggers an LLM call; villagers act on reflexes while it thinks. Spent so far: <b>${sim.stats.llmCostUsd.toFixed(3)}</b> over {sim.stats.plans} plans.
+              Every fire triggers an LLM call; villagers act on reflexes while it thinks. Spent so far: <b>${sim.stats.llmCostUsd.toFixed(3)}</b> over {sim.stats.plans} plans ({sim.stats.llmReplies} written by Claude).
             </p>
           ) : (
             <label>

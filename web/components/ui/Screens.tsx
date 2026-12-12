@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { SEASON } from '@/sim/game';
+import { ALARM_RADIUS, SCORE, SEASON } from '@/sim/game';
 import { BACKBONES, backboneLabel, type PlannerClient } from '@/sim/plannerClient';
 import { useGame, useSim, useTick, useUI } from '../store';
 import { SoundButton } from '../Soundscape';
@@ -73,7 +73,7 @@ export function Menu({ onStart, planner, ready }: { onStart: () => void; planner
             <summary>How to play</summary>
             <ul>
               <li><b>💧 Water</b> (key 2): click a fire. Two buckets put one out; you carry {SEASON.water.max}, and one refills every {SEASON.water.recharge} s.</li>
-              <li><b>🔔 Bell</b> (key B): everyone within 20 m of a fire evacuates at once and the planner is asked for a plan.</li>
+              <li><b>🔔 Bell</b> (key B): everyone within {ALARM_RADIUS} m of a fire evacuates at once and the planner is asked for a plan. Hover the bell to see who it reaches.</li>
               <li><b>🧺 Food</b> (key 3): leave a basket when the food shortage hits.</li>
               <li>Tomas the guard fights fires on his own but backs off when the smoke hurts him. Fires near houses do triple damage.</li>
               <li><kbd>Space</kbd> pauses. Drag to orbit, right-drag to pan, scroll to zoom.</li>
@@ -126,10 +126,13 @@ export function Hud() {
   const burning = sim.aliveFires().length;
   const hurt = game.injured;
   const integrity = Math.ceil(game.integrity);
+  const outlook = game.starOutlook;
   return (
+    <>
     <div className="hud" aria-live="off">
       <div className="hud-item" title="Hold out until the rains come">
         <span className="hud-k">Rain in</span>
+        <span className="hud-i" aria-hidden>🌧</span>
         <b className={game.remaining < 30 ? 'soon' : ''}>{mmss(game.remaining)}</b>
       </div>
       <div className="hud-item wide" title="Every burning fire damages the village; fires near houses do triple damage">
@@ -139,14 +142,26 @@ export function Hud() {
       </div>
       <div className="hud-item" title={`The game is lost when ${SEASON.maxInjured} villagers are hurt`}>
         <span className="hud-k">Hurt</span>
+        <span className="hud-i" aria-hidden>🤕</span>
         <b className={hurt ? 'bad' : ''}>{hurt}/{SEASON.maxInjured}</b>
       </div>
       <div className="hud-item">
         <span className="hud-k">Burning</span>
         <b className={burning ? 'bad' : ''}>🔥 {burning}</b>
       </div>
-      {sim.speed === 0 && !game.outcome && <div className="hud-paused">Paused · Space to resume</div>}
+      <div
+        className="hud-item hud-stars"
+        title={`Stars if the rain came now. ★★★ needs at least ${SCORE.threeStarIntegrity}% of the village standing and nobody hurt.`}
+        aria-label={`${outlook.stars} of 3 stars if the rain came now${outlook.lost.length ? `; lost: ${outlook.lost.join(', ')}` : ''}`}
+      >
+        <span className="hud-k">Stars</span>
+        <b className="stars-now" aria-hidden>{[1, 2, 3].map(k => <span key={k} className={k <= outlook.stars ? 'on' : ''}>★</span>)}</b>
+        <small className={outlook.lost.length ? 'bad' : 'ok'}>{outlook.lost.length ? outlook.lost.join(' · ') : 'on track'}</small>
+      </div>
     </div>
+    {/* Bottom-right of the map: the only corner no other overlay uses, so it never covers the planner pill. */}
+    {sim.speed === 0 && !game.outcome && <div className="hud-paused">Paused · Space to resume</div>}
+    </>
   );
 }
 
@@ -184,7 +199,8 @@ export function EndScreen({ onAgain, onMenu }: { onAgain: () => void; onMenu: ()
         ] as [string, string][])
       : []),
     [o.result === 'won' ? 'Fires put out before rain' : 'Fires put out', `${s.firesOut} of ${s.firesStarted}`],
-    ['Planner', sim.planner?.name ?? backboneLabel(backbone)],
+    ['Planner chosen', backboneLabel(backbone)],
+    ['Replies from Claude / rules', `${s.llmReplies} / ${s.plans - s.llmReplies}`],
     ['Commands accepted / rejected', `${s.accepted} / ${s.rejected}`],
     ['Mean planner latency', s.plans ? `${(s.planLatencyS / s.plans).toFixed(1)} s over ${s.plans} plans` : '–'],
     ['LLM cost (list price)', `$${s.llmCostUsd.toFixed(3)}`],

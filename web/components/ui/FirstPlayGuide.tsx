@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { SCORE, SEASON } from '@/sim/game';
+import { ALARM_RADIUS, SCORE, SEASON } from '@/sim/game';
 import { FIRE } from '@/sim/simulation';
 import { useUI } from '../store';
 
@@ -56,7 +56,7 @@ function Guide() {
         <p className="hint">Practice only: your real buckets and score stay unchanged. You carry {SEASON.water.max} buckets; one refills every {SEASON.water.recharge} simulation seconds.</p>
       </>}
       {step === 1 && <>
-        <p><b>Bell (<kbd>B</kbd>):</b> when a fire starts, warn villagers within 20 m so they evacuate. The bell moves people; it does not put out fires. It recharges in {SEASON.alarmCooldown} simulation seconds.</p>
+        <p><b>Bell (<kbd>B</kbd>):</b> when a fire starts, warn villagers within {ALARM_RADIUS} m so they evacuate. Hover the bell to see its range and who it reaches. The bell moves people; it does not put out fires. It recharges in {SEASON.alarmCooldown} simulation seconds.</p>
         <p><b>Food (<kbd>3</kbd>):</b> during a shortage, click open ground near hungry villagers to leave a basket.</p>
         <p>Tomas fights fires on his own. Help him with water, especially near houses. You lose if the village falls to 0% or {SEASON.maxInjured} villagers are injured.</p>
         <p><kbd>Space</kbd> pauses. Drag to orbit, right-drag to pan, scroll to zoom.</p>
